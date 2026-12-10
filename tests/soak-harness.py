@@ -23,7 +23,7 @@ Env:
                          coarse matrix is used when unset)
   SOAK_ENGINE            label recorded in evidence ("sglang"/"vllm")
   SOAK_PHASE             phase for records ("1" dev bare-metal, "2" prod in-VM)
-  RESULTS_DIR            records dir (default /var/log/anera-burnin/results)
+  RESULTS_DIR            records dir (default /var/log/compute-tests/results)
   PUSHGATEWAY_URL        optional
   SOAK_MAX_TOKENS_CAP    safety cap on per-cell output length (default 4096)
 
@@ -51,7 +51,7 @@ WARMUP_MIN = float(os.environ.get("SOAK_WARMUP_MIN", "30"))
 MATRIX = json.loads(os.environ.get("SOAK_MATRIX", "[]") or "[]")
 ENGINE = os.environ.get("SOAK_ENGINE", "sglang")
 PHASE = os.environ.get("SOAK_PHASE", "2")
-RESULTS_DIR = Path(os.environ.get("RESULTS_DIR", "/var/log/anera-burnin/results"))
+RESULTS_DIR = Path(os.environ.get("RESULTS_DIR", "/var/log/compute-tests/results"))
 PUSHGATEWAY_URL = os.environ.get("PUSHGATEWAY_URL", "")
 TOKENS_CAP = int(os.environ.get("SOAK_MAX_TOKENS_CAP", "4096"))
 INSTANCE = os.uname().nodename.split(".")[0]
@@ -340,7 +340,7 @@ def main():
             serve_args += ["--tensor-parallel-size", str(TP)]
         else:
             serve_args += ["--tp-size", str(TP)]
-        LOG_DIR = os.environ.get("BENCH_LOG_DIR", "/var/log/anera-burnin")
+        LOG_DIR = os.environ.get("BENCH_LOG_DIR", "/var/log/compute-tests")
         os.makedirs(LOG_DIR, exist_ok=True)
         # vLLM keeps a model lock in /tmp; a leftover from a run under a
         # different user (root vs provision user — the async wrapper loses

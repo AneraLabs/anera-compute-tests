@@ -154,7 +154,8 @@ def write_verdicts(results_dir: Path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-dir", default=str(RESULTS_DIR))
-    ap.add_argument("--report-path", default=str(REPORT))
+    ap.add_argument("--report-path", "--out", dest="report_path",
+                    default=str(REPORT))
     ap.add_argument("--verdicts-only", action="store_true",
                     help="write phase verdict markers and exit")
     args = ap.parse_args()

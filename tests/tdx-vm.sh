@@ -28,7 +28,7 @@
 #                          under $BURNIN_DIR/results
 #   BURNIN_OVMF_FD      override for the OVMF firmware path (tests; default
 #                       /usr/share/ovmf/OVMF.inteltdx.ms.fd)
-#   TESTS_WORK_DIR        override for /var/lib/compute-tests/tdx (tests)
+#   BURNIN_WORK_DIR        override for /var/lib/compute-tests/tdx (tests)
 #   BURNIN_SSH_PORT        override for the guest SSH hostfwd port (tests;
 #                          default 2222)
 #
@@ -47,7 +47,7 @@ DISK="${TDX_VM_DISK:-200G}"
 PASSTHROUGH="${TDX_GPU_PASSTHROUGH:-false}"
 OVMF_FD="${BURNIN_OVMF_FD:-/usr/share/ovmf/OVMF.inteltdx.ms.fd}"  # BURNIN_OVMF_FD override: tests
 SHARE="$BURNIN_DIR"
-WORK="${TESTS_WORK_DIR:-/var/lib/compute-tests/tdx}"
+WORK="${BURNIN_WORK_DIR:-/var/lib/compute-tests/tdx}"
 GUEST_IMAGE_URL="${TDX_GUEST_IMAGE_URL:-}"
 SSH_PORT="${BURNIN_SSH_PORT:-2222}"
 # Key auth only: password login is blocked by sshd's PermitRootLogin

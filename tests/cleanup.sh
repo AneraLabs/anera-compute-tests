@@ -5,7 +5,7 @@
 # inventory alone is not proof — this script records what it removed.
 #
 # Env: BURNIN_DIR (default /var/log/compute-tests).
-# Safe by construction: removes only burn-in-owned paths (compute-tests dirs,
+# Safe by construction: removes only burn-in-owned paths (anera-burnin dirs,
 # venvs created by the suite, HF cache) — never tenant data, never /home.
 set -uo pipefail
 # shellcheck disable=SC1091 source=lib.sh
