@@ -59,7 +59,16 @@ for idx in $(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null); do
         --format=csv,noheader,nounits 2>/dev/null | tr -d ' ') ; E_COR=${E_COR:-0}
     ROWS=$(nvidia-smi -i "$idx" --query-gpu=remapped_rows \
         --format=csv,noheader,nounits 2>/dev/null | tr -d ' ') ; ROWS=${ROWS:-n/a}
-    TELEMETRY="${TELEMETRY}\"${idx}\":{\"uncorrected\":${E_UNC},\"corrected\":${E_COR},\"remapped_rows\":\"${ROWS}\"},"
+    TEMP=$(nvidia-smi -i "$idx" --query-gpu=temperature.gpu \
+        --format=csv,noheader,nounits 2>/dev/null | tr -d ' ') ; TEMP=${TEMP:-n/a}
+    SLOW=$(nvidia-smi -i "$idx" -q -d TEMPERATURE 2>/dev/null \
+        | awk '/GPU Slowdown Temp/ {print $NF}' | tr -d 'C' | tr -d ' ')
+    SLOW=${SLOW:-n/a}
+    THROTTLE=$(nvidia-smi -i "$idx" --query-gpu=clocks_event_reasons.active \
+        --format=csv,noheader 2>/dev/null | grep -ci "thermal" || true)
+    THROTTLE=${THROTTLE:-0}
+    TELEMETRY="${TELEMETRY}\"${idx}\":{\"uncorrected\":${E_UNC},\"corrected\":${E_COR},\"remapped_rows\":\"${ROWS}\",\"temp_c\":${TEMP},\"slowdown_temp_c\":${SLOW},\"thermal_throttle\":${THROTTLE}},"
+    push_metric "/gpu/$idx" "gpu_temp_c{gpu=\"$idx\",slot=\"$SLOT\",run=\"$RUN_ID\"} $TEMP"
     push_metric "/gpu/$idx" "gpu_ecc_uncorrectable{gpu=\"$idx\",slot=\"$SLOT\",run=\"$RUN_ID\"} $E_UNC"
     push_metric "/gpu/$idx" "gpu_ecc_correctable{gpu=\"$idx\",slot=\"$SLOT\",run=\"$RUN_ID\"} $E_COR"
 done

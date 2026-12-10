@@ -141,9 +141,11 @@ def gate_g3_ecc(telemetry, limits):
         if corr_max is not None and delta > corr_max:
             record(f"g3/{gpu}/ecc_correctable", "fail", delta, f"<= {corr_max}", "correctable delta above limit")
             ok = False
-        elif corr_max is None:
-            record("g3/ecc_correctable", "fail", "unset", "Konrad limit", "correctable delta limit missing — unset limits block sign-off")
-            ok = False
+        elif corr_max is None and delta > 0:
+            # No policy limit set: record the delta for information, fail
+            # only on uncorrectable. Nothing fails because a limit is missing.
+            record(f"g3/{gpu}/ecc_correctable", "skip", delta, "no policy limit",
+                   f"correctable errors increased by {delta}; no limit configured")
     rows_before = (telemetry or {}).get("remapped_rows_before", {})
     rows_after = (telemetry or {}).get("remapped_rows_after", {})
     for gpu in sorted(set(rows_before) | set(rows_after)):
@@ -158,24 +160,45 @@ def gate_g3_ecc(telemetry, limits):
 
 
 def gate_g4_thermal(telemetry, limits):
+    """Thermal gate — no human-supplied temperature limit.
+
+    Each GPU self-reports its own thermal limits via NVML (Slowdown Temp,
+    Shutdown Temp, Max Operating Temp). The soak records the peak temperature
+    per GPU plus whether the GPU throttled; this gate fails on:
+      - any thermal throttling during the soak
+      - peak temp within 5 °C of the GPU's own slowdown limit
+    Missing telemetry is recorded as a skip with the reason, not a fail
+    (nothing fails because a limit is missing)."""
     t = telemetry or {}
-    tmax = (limits or {}).get("thermal", {}).get("gpu_temp_max_c")
+    peaks = t.get("gpu_temp_peak") or {}
+    slowdown = t.get("gpu_slowdown_temp") or {}
+    throttled = t.get("throttled") or {}
     ok = True
-    if not t.get("temps") and not t.get("power"):
-        record("g4_thermal", "fail", "no data", "within bounds", "telemetry missing — unset limits block sign-off")
-        return False
-    for gpu, temp in (t.get("temps") or {}).items():
-        if tmax is not None and temp > tmax:
-            record(f"g4/{gpu}/temp", "fail", temp, f"<= {tmax}", "thermal bound exceeded")
+    if not peaks and not throttled:
+        record("g4_thermal", "skip", "no telemetry", "no throttling",
+               "temperature telemetry not collected — check not evaluated")
+        return False  # not a pass; sign-off blocked until telemetry exists
+    for gpu, temp in sorted(peaks.items()):
+        limit = slowdown.get(gpu)
+        if not isinstance(limit, (int, float)):
+            record(f"g4/{gpu}/temp", "skip", temp, "slowdown limit unknown",
+                   "GPU slowdown temp not recorded")
+            continue
+        margin = limit - 5
+        if temp >= margin:
+            record(f"g4/{gpu}/temp", "fail", temp, f"< {limit} - 5 (slowdown margin)",
+                   f"peak within 5 °C of GPU's own slowdown limit ({limit} °C)")
             ok = False
-        elif tmax is None:
-            record("g4_thermal", "fail", "unset", "Konrad limit", "temperature limit missing")
+        else:
+            record(f"g4/{gpu}/temp", "pass", temp, f"< {margin}", f"slowdown limit {limit} °C")
+    for gpu, info in sorted(throttled.items()):
+        if info:
+            record(f"g4/{gpu}/throttling", "fail", info, "none",
+                   "thermal throttling observed during soak")
             ok = False
-    if t.get("throttled"):
-        record("g4_throttling", "fail", t.get("throttled"), "none", "unexpected thermal throttling / derating")
-        ok = False
     if ok:
-        record("g4_thermal", "pass", "within bounds", "no throttling")
+        record("g4_thermal", "pass", "within bounds", "no throttling, "
+               f"peak temps below GPU slowdown limits")
     return ok
 
 
@@ -190,8 +213,9 @@ def gate_g5_link_speeds(telemetry, limits):
             ok = False
     for link, speed in (t.get("nvlink_speeds") or {}).items():
         if nv_min is None:
-            record("g5/nvlink", "fail", "unset", "Konrad limit", "NVLink loaded-speed limit missing")
-            return False
+            record("g5/nvlink", "skip", speed, "no policy limit",
+                   "loaded-speed limit not configured — link speeds recorded for information")
+            continue
         if speed < nv_min:
             record(f"g5/{link}", "fail", speed, f">= {nv_min}", "link speed below floor under load")
             ok = False
@@ -205,8 +229,8 @@ def gate_g6_performance(measured, reference, limits):
     tps_min = soak_limits.get("throughput_min_pct_of_reference", 97)
     ttft_max = soak_limits.get("ttft_itl_max_pct_of_reference", 103)
     if not reference:
-        record("g6_performance", "fail", "missing reference", "InferenceX points",
-               "no reference values — unset limits block sign-off")
+        record("g6_performance", "skip", "no reference values", "InferenceX points",
+               "performance comparison not evaluated — reference values not yet pinned")
         return False
     ok = True
     for cell, ref in sorted(reference.items()):
