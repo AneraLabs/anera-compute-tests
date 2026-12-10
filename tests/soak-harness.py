@@ -175,15 +175,28 @@ def cell_key(cell):
     return f"c{cell['conc']}_ctx{cell['ctx']}_out{cell['out']}"
 
 
-def wait_ready(deadline_ts):
+def wait_ready(deadline_ts, proc=None):
     """Poll /v1/models until the server serves SOAK_MODEL.
 
     Every poll outcome is recorded — a server_ready failure must be
     explainable, not just asserted.
+
+    deadline_ts caps the wait ONLY for a server we did not launch (someone
+    else's lifecycle). When we launched `proc` ourselves, the wait is
+    effectively unbounded-but-monitored: a fixed deadline either SIGTERMs a
+    still-loading server (large models take longer than any guess) or
+    forces oversized warmup windows. Failure = the child exited first.
     """
     polls = 0
     last_seen = "no successful response"
-    while time.monotonic() < deadline_ts:
+    while True:
+        if proc is not None and proc.poll() is not None:
+            record("server_ready_polls", "fail", polls, ">0",
+                   f"server process exited rc={proc.returncode} after {polls} polls; last: {last_seen}")
+            return False
+        if proc is None and time.monotonic() >= deadline_ts:
+            record("server_ready_polls", "fail", polls, ">0", last_seen)
+            return False
         polls += 1
         try:
             r = requests.get(f"{SOAK_URL}/v1/models", timeout=5)
@@ -198,8 +211,6 @@ def wait_ready(deadline_ts):
         except ValueError as exc:
             last_seen = f"bad JSON: {exc}"[:120]
         time.sleep(10)
-    record("server_ready_polls", "fail", polls, ">0", last_seen)
-    return False
 
 
 def one_request_streaming(prompt, out_tokens, conc_slot):
@@ -355,8 +366,9 @@ def main():
         print(f"launched {' '.join(serve_args)} pid={proc.pid}", file=sys.stderr)
 
     try:
-        if not wait_ready(warmup_end):
-            record("server_ready", "fail", "", "ready", f"{ENGINE} server not ready in warmup window")
+        if not wait_ready(warmup_end, proc):
+            record("server_ready", "fail", "", "ready",
+                   f"{ENGINE} server not ready (startup failed or timed out for an externally managed server)")
             push_stage("soak", "failed")
             return 1
         record("server_ready", "pass", ENGINE, "ready", SOAK_URL)
