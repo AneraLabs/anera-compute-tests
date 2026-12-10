@@ -5,28 +5,34 @@
 # playbook would, then renders report.md with a Reproduction section
 # (framework sha + effective variables) so results are reproducible.
 #
-# Usage: run_tests.sh [--env FILE] [--stages LIST] [--out DIR] [--strict] [--help]
-# See tests.env.example for every variable and its default.
+# Usage: run_tests.sh [--profile NAME] [--env FILE] [--stages LIST] [--out DIR]
+#                     [--strict] [--help]
+# --profile NAME sources profiles/NAME.env (e.g. devgpu, b300) after the
+# built-in defaults. See tests.env.example for every variable and its default.
 set -uo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROFILES_DIR="$REPO_DIR/profiles"
 STAGES_DEFAULT="gpu_detect,system,dcgm,nccl,storage,net,soak"
 STAGES="$STAGES_DEFAULT"
 ENV_FILE=""
+PROFILE=""
 OUT=""
 STRICT=false
 
 usage() {
     sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     echo
+    echo "Profiles: $(ls "$PROFILES_DIR" 2>/dev/null | sed 's/\.env$//' | tr '\n' ' ')"
     echo "Variables: see tests.env.example (defaults match the ansible playbook)."
-    echo "Precedence: environment > --env file > built-in defaults."
+    echo "Precedence: environment > --env file > --profile > built-in defaults."
+    echo
     exit 0
 }
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --env)    ENV_FILE="$2"; shift 2;;
+        --profile) PROFILE="$2"; shift 2;;
         --stages) STAGES="$2"; shift 2;;
         --out)    OUT="$2"; shift 2;;
         --strict) STRICT=true; shift;;
@@ -53,8 +59,15 @@ if [ -f "$REPO_DIR/tests.env.example" ]; then
         fi
     done < <(grep -vE '^\s*(#|$)' "$REPO_DIR/tests.env.example")
 fi
-# 2. User env file: explicit intent for this run — wins over both the
-#    defaults and any inherited env.
+# 2. Profile: hardware-specific values (e.g. devgpu, b300) — applied after
+#    the built-in defaults, before --env.
+if [ -n "$PROFILE" ]; then
+    [ -f "$PROFILES_DIR/$PROFILE.env" ] || { echo "unknown profile: $PROFILE" >&2; exit 2; }
+    # shellcheck disable=SC1090
+    set -a; source "$PROFILES_DIR/$PROFILE.env"; set +a
+fi
+# 3. User env file: explicit intent for this run — wins over both the
+#    profile and any inherited env.
 if [ -n "$ENV_FILE" ]; then
     [ -f "$ENV_FILE" ] || { echo "env file not found: $ENV_FILE" >&2; exit 2; }
     # shellcheck disable=SC1090
@@ -68,6 +81,7 @@ mkdir -p "$OUT/results"
 # derives its paths from BURNIN_DIR; the python stages read RESULTS_DIR.
 export BURNIN_DIR="$OUT"
 export RESULTS_DIR="$OUT/results"
+export BENCH_LOG_DIR="$OUT"   # soak-harness serve log lives here too
 # Serving-engine venv (VENV_BIN, e.g. /opt/venv/bin) must be on PATH for the
 # soak stage to find vllm/sglang — ansible mode wires the same via
 # burnin_venv_bin.
