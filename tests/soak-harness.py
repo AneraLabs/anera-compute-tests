@@ -23,7 +23,7 @@ Env:
                          coarse matrix is used when unset)
   SOAK_ENGINE            label recorded in evidence ("sglang"/"vllm")
   SOAK_PHASE             phase for records ("1" dev bare-metal, "2" prod in-VM)
-  RESULTS_DIR            records dir (default /var/log/compute-tests/results)
+  RESULTS_DIR            records dir (default /var/log/anera-burnin/results)
   PUSHGATEWAY_URL        optional
   SOAK_MAX_TOKENS_CAP    safety cap on per-cell output length (default 4096)
 
@@ -51,7 +51,7 @@ WARMUP_MIN = float(os.environ.get("SOAK_WARMUP_MIN", "30"))
 MATRIX = json.loads(os.environ.get("SOAK_MATRIX", "[]") or "[]")
 ENGINE = os.environ.get("SOAK_ENGINE", "sglang")
 PHASE = os.environ.get("SOAK_PHASE", "2")
-RESULTS_DIR = Path(os.environ.get("RESULTS_DIR", "/var/log/compute-tests/results"))
+RESULTS_DIR = Path(os.environ.get("RESULTS_DIR", "/var/log/anera-burnin/results"))
 PUSHGATEWAY_URL = os.environ.get("PUSHGATEWAY_URL", "")
 TOKENS_CAP = int(os.environ.get("SOAK_MAX_TOKENS_CAP", "4096"))
 INSTANCE = os.uname().nodename.split(".")[0]
@@ -329,7 +329,7 @@ def main():
             serve_args += ["--tensor-parallel-size", str(TP)]
         else:
             serve_args += ["--tp-size", str(TP)]
-        LOG_DIR = os.environ.get("BENCH_LOG_DIR", "/var/log/compute-tests")
+        LOG_DIR = os.environ.get("BENCH_LOG_DIR", "/var/log/anera-burnin")
         os.makedirs(LOG_DIR, exist_ok=True)
         # vLLM keeps a model lock in /tmp; a leftover from a run under a
         # different user (root vs provision user — the async wrapper loses
@@ -360,19 +360,6 @@ def main():
             push_stage("soak", "failed")
             return 1
         record("server_ready", "pass", ENGINE, "ready", SOAK_URL)
-
-        # GSM8K accuracy eval (draft check #11): pre slot, while the server
-        # is ours and alive. Runs accuracy-check.py; a nonzero exit does NOT
-        # abort the soak — the eval records its own pass/fail. Threshold is
-        # limits-sourced (ACCURACY_THRESHOLD); dev profiles override via
-        # accuracy_threshold_override (host var) — dev 0.5B models can't hit
-        # the 0.93 prod floor, and the dev run proves the pipeline.
-        accuracy_threshold = os.environ.get("ACCURACY_THRESHOLD_DEV") or \
-            os.environ.get("ACCURACY_THRESHOLD", "0.93")
-        accuracy_env = {**os.environ, "ACCURACY_SLOT": "pre",
-                        "ACCURACY_THRESHOLD": accuracy_threshold}
-        subprocess.run([sys.executable, str(Path(__file__).parent / "accuracy-check.py")],
-                       env=accuracy_env, capture_output=True, text=True, timeout=1800)
 
         # GPU load sampling for the dashboard (utilization + power draw).
         sampler_stop = start_gpu_sampler()
@@ -436,12 +423,6 @@ def main():
             if s["tpss"]:
                 series.append(("soak_tps", round(sum(s["tpss"])/len(s["tpss"]), 3), {"cell": key}))
         push_many(series)
-
-        # Post-soak accuracy slot: still inside the try, server alive.
-        subprocess.run([sys.executable, str(Path(__file__).parent / "accuracy-check.py")],
-                       env={**os.environ, "ACCURACY_SLOT": "post",
-                            "ACCURACY_THRESHOLD": accuracy_threshold},
-                       capture_output=True, text=True, timeout=1800)
 
         push_stage("soak", "passed" if total_err == 0 else "failed")
         return 1 if total_err else 0

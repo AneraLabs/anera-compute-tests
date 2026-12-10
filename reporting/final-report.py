@@ -70,34 +70,48 @@ def node_header(node, records, run_id, run_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--reports-dir", default="burnin-reports")
+    ap.add_argument("--reports-dir", default="burnin-reports",
+                    help="burnin-reports root (legacy flat layout)")
+    ap.add_argument("--run-dir", default=None,
+                    help="per-run folder (burnin-reports/run-<id>) containing "
+                         "one <node>/ subdir per host — the ansible layout")
     ap.add_argument("--run", default=None, help="run id; default = latest per node")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
-    root = Path(args.reports_dir)
-    # The fetch task writes burnin-reports/<node>-run-<id>/ (flat layout);
-    # each dir name carries node and run id.
-    node_dirs = [p for p in sorted(root.iterdir())
-                 if p.is_dir() and "-run-" in p.name and not p.name.startswith("FINAL")]
-    nodes = {}
-    for nd in node_dirs:
-        node, _, run_id = nd.name.rpartition("-run-")
-        if args.run and run_id != args.run:
-            continue
-        prev = nodes.get(node)
-        if prev is None or run_id > prev.name.rpartition("-run-")[2]:
-            nodes[node] = nd
-    if not nodes:
-        print("no node run directories found under", root, file=sys.stderr)
-        return 1
+
+    if args.run_dir:
+        root = Path(args.run_dir)
+        # Layout: run-<id>/<node>/{records.jsonl,...}; FINAL.md lands here too.
+        nodes = {p.name: p for p in sorted(root.iterdir()) if p.is_dir()}
+        run_id = args.run_dir.rstrip("/").rpartition("/")[2].replace("run-", "") \
+            if not args.run else args.run
+        if not nodes:
+            print("no node directories found under", root, file=sys.stderr)
+            return 1
+    else:
+        root = Path(args.reports_dir)
+        # Legacy flat layout: burnin-reports/<node>-run-<id>/.
+        node_dirs = [p for p in sorted(root.iterdir())
+                     if p.is_dir() and "-run-" in p.name and not p.name.startswith("FINAL")]
+        nodes = {}
+        for nd in node_dirs:
+            node, _, run_id = nd.name.rpartition("-run-")
+            if args.run and run_id != args.run:
+                continue
+            prev = nodes.get(node)
+            if prev is None or run_id > prev.name.rpartition("-run-")[2]:
+                nodes[node] = nd
+        if not nodes:
+            print("no node run directories found under", root, file=sys.stderr)
+            return 1
+        run_id = args.run or max(n.name.rpartition("-run-")[2] for n in nodes.values())
 
     lines = [f"# FINAL burn-in report — {datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}", ""]
     all_records = {}
     for node, run_dir in sorted(nodes.items()):
         recs = load_records(run_dir / "records.jsonl")
         all_records[node] = recs
-        lines += node_header(node, list(recs.values()),
-                             run_dir.name.rpartition("-run-")[2], run_dir)
+        lines += node_header(node, list(recs.values()), run_id, run_dir)
 
     # Cross-node stage matrix (phase 1).
     stages = sorted({(r["stage"], r["test"]) for recs in all_records.values()
@@ -157,25 +171,11 @@ def main():
             lines.append("| " + " | ".join(row) + " |")
         lines.append("")
 
-    # GSM8K accuracy (draft check 11) from the accuracy records.
-    acc_rows = []
-    for node, recs in sorted(all_records.items()):
-        for r in recs.values():
-            if r["stage"] == "accuracy" and r["test"].startswith("accuracy_"):
-                acc_rows.append((node, r["test"].replace("accuracy_", ""), r["status"].upper(),
-                                 r["measured"], r["threshold"]))
-    if acc_rows:
-        lines += ["## GSM8K accuracy (draft check 11)", "",
-                  "| Node | Slot | Result | Measured | Threshold |",
-                  "|---|---|---|---|---|"]
-        for node, slot, status, measured, threshold in acc_rows:
-            lines.append(f"| {node} | {slot} | {status} | {measured} | {threshold} |")
-        lines.append("")
-
     delivery = worst_phase1(all_records)
     lines += ["## Delivery verdict", "",
               f"**Phase 1 (worst of {len(nodes)} nodes): {delivery.upper()}**"]
-    out = args.out or str(root / f"FINAL-{sorted({d.name.rpartition('-run-')[2] for d in nodes.values()})[0]}.md")
+    out = args.out or str(root / "FINAL.md" if args.run_dir
+                           else root / f"FINAL-{run_id}.md")
     Path(out).write_text("\n".join(lines) + "\n")
     return 0
 

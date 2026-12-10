@@ -27,7 +27,7 @@ reporting/    report.py (per-node report), evidence.py (evidence pack),
 | `nccl-nvlink` | NVLink link count, error counters, NCCL all-reduce busbw at 8 GiB |
 | `storage` | NVMe present/mounted, SMART health, wear %, media errors, critical warnings |
 | `net` | InfiniBand HCA loopback bandwidth, iperf3 throughput to the collector |
-| `soak` | OpenAI-compatible serving soak: streaming TTFT/ITL/tokens-per-second across a concurrency × context × output-length matrix, GSM8K accuracy before/after, GPU utilization + power sampling |
+| `soak` | OpenAI-compatible serving soak: streaming TTFT/ITL/tokens-per-second across a concurrency × context × output-length matrix, GPU utilization + power sampling |
 | `soak-gate` | acceptance gates over the records: zero failed requests, server stability, ECC deltas, thermal bounds, link speeds, performance vs reference |
 | `tdx-vm` | TDX host enablement, trust-domain guest boot, CC mode, GPU vBIOS floor, in-guest soak |
 | `cleanup` | removes test artifacts (model caches, test services, scratch files) |
