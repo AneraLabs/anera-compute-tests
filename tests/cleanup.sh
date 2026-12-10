@@ -9,7 +9,7 @@
 # venvs created by the suite, HF cache) — never tenant data, never /home.
 set -uo pipefail
 # shellcheck disable=SC1091 source=lib.sh
-source /opt/compute-tests/lib.sh
+source "$(dirname "$0")/lib.sh" || { echo "FATAL: lib.sh not found next to $0" >source "$(dirname "$0")/lib.sh"2; exit 3; }
 stage_status cleanup starting
 
 FAIL=0

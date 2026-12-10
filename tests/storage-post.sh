@@ -13,7 +13,8 @@
 #   STORAGE_PROBE_MIB       probe size (default 1024)
 set -uo pipefail
 # shellcheck disable=SC1091 source=lib.sh
-source /opt/compute-tests/lib.sh
+# shellcheck disable=SC1091 source=lib.sh
+source "$(dirname "$0")/lib.sh" || { echo "FATAL: lib.sh not found next to $0" >source "$(dirname "$0")/lib.sh"2; exit 3; }
 
 stage_status storage-post starting
 MAX_PCT="${STORAGE_MAX_PCT_USED:?STORAGE_MAX_PCT_USED required}"

@@ -13,7 +13,8 @@
 #   BURNIN_DIR, PUSHGATEWAY_URL
 set -uo pipefail
 # shellcheck disable=SC1091 source=lib.sh
-source /opt/compute-tests/lib.sh
+# shellcheck disable=SC1091 source=lib.sh
+source "$(dirname "$0")/lib.sh" || { echo "FATAL: lib.sh not found next to $0" >source "$(dirname "$0")/lib.sh"2; exit 3; }
 stage_status ib-ports starting
 
 IB_EXPECTED="${IB_EXPECTED:-true}"

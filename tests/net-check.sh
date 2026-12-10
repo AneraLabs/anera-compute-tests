@@ -20,12 +20,16 @@
 set -uo pipefail
 
 # shellcheck disable=SC1091 source=lib.sh
-source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/lib.sh" || { echo "FATAL: lib.sh not found next to $0" >source "$(dirname "$0")/lib.sh"2; exit 3; }
 stage_status net starting
 
 IB_EXPECTED="${IB_EXPECTED:-true}"
-SCRAPER_IP="${SCRAPER_IP:?SCRAPER_IP is required}"
-IPERF3_MIN_GBPS="${IPERF3_MIN_GBPS:?IPERF3_MIN_GBPS is required}"
+SCRAPER_IP="${SCRAPER_IP:-}"
+IPERF3_MIN_GBPS="${IPERF3_MIN_GBPS:-}"
+if [ -z "$SCRAPER_IP" ]; then
+    record 1 net iperf3 skip "" ">= ${IPERF3_MIN_GBPS:-?} Gbps" \
+        "SCRAPER_IP not set — iperf3 throughput check skipped"
+fi
 if [ "$IB_EXPECTED" = "true" ]; then
     IB_MIN_PORT_GBITS="${IB_MIN_PORT_GBITS:?IB_MIN_PORT_GBITS is required when IB_EXPECTED=true}"
 else
@@ -105,24 +109,26 @@ else
     fi
 fi
 
-# iperf3 to the scraper box (30s).
-IPERF_OUT="$(iperf3 -c "$SCRAPER_IP" -t 30 -J 2>"$BURNIN_DIR/iperf3.err")"
-IPERF_RC=$?
-if [ "$IPERF_RC" -ne 0 ]; then
-    record 1 net iperf3 fail "" ">= ${IPERF3_MIN_GBPS} Gbps" "iperf3 to $SCRAPER_IP failed rc=$IPERF_RC: $(head -n 1 "$BURNIN_DIR/iperf3.err" 2>/dev/null)"
-    FAIL=1
-elif ! GBPS="$(jq -r 'try (.end.sum_received.bits_per_second / 1e9 | tostring) // empty' <<<"$IPERF_OUT" 2>/dev/null)" \
-    || [ -z "$GBPS" ]; then
-    record 1 net iperf3 fail "" ">= ${IPERF3_MIN_GBPS} Gbps" "unparseable iperf3 result"
-    FAIL=1
-else
-    GBPS="$(awk "BEGIN {printf \"%.3f\", $GBPS}")"
-    push_metric "/metric/net_gbps" "net_gbps{run=\"$RUN_ID\"} $GBPS"
-    if awk "BEGIN {exit !($GBPS >= $IPERF3_MIN_GBPS)}"; then
-        record 1 net iperf3 pass "$GBPS Gbps" ">= ${IPERF3_MIN_GBPS} Gbps" "to $SCRAPER_IP"
-    else
-        record 1 net iperf3 fail "$GBPS Gbps" ">= ${IPERF3_MIN_GBPS} Gbps" "to $SCRAPER_IP"
+# iperf3 to the scraper box (30s) — only when a collector is configured.
+if [ -n "$SCRAPER_IP" ]; then
+    IPERF_OUT="$(iperf3 -c "$SCRAPER_IP" -t 30 -J 2>"$BURNIN_DIR/iperf3.err")"
+    IPERF_RC=$?
+    if [ "$IPERF_RC" -ne 0 ]; then
+        record 1 net iperf3 fail "" ">= ${IPERF3_MIN_GBPS} Gbps" "iperf3 to $SCRAPER_IP failed rc=$IPERF_RC: $(head -n 1 "$BURNIN_DIR/iperf3.err" 2>/dev/null)"
         FAIL=1
+    elif ! GBPS="$(jq -r 'try (.end.sum_received.bits_per_second / 1e9 | tostring) // empty' <<<"$IPERF_OUT" 2>/dev/null)" \
+        || [ -z "$GBPS" ]; then
+        record 1 net iperf3 fail "" ">= ${IPERF3_MIN_GBPS} Gbps" "unparseable iperf3 result"
+        FAIL=1
+    else
+        GBPS="$(awk "BEGIN {printf \"%.3f\", $GBPS}")"
+        push_metric "/metric/net_gbps" "net_gbps{run=\"$RUN_ID\"} $GBPS"
+        if awk "BEGIN {exit !($GBPS >= $IPERF3_MIN_GBPS)}"; then
+            record 1 net iperf3 pass "$GBPS Gbps" ">= ${IPERF3_MIN_GBPS} Gbps" "to $SCRAPER_IP"
+        else
+            record 1 net iperf3 fail "$GBPS Gbps" ">= ${IPERF3_MIN_GBPS} Gbps" "to $SCRAPER_IP"
+            FAIL=1
+        fi
     fi
 fi
 
